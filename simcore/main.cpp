@@ -35,7 +35,7 @@ class Scenario {
 // point mass aircraft simulation using simple kinematic
 class Simulator {
 private:
-  enum SIM_STATE { RUN, STOP, IDLE };
+  // Class Structs
 
   struct AircraftState {
     double speed;
@@ -49,20 +49,37 @@ private:
     double target_climb_rate;
   };
 
+  enum SIM_STATE { RUN, STOP, IDLE };
+
+  // for comparing equality oon double calculations
+  // may need tuning later
+  const double EPSILON = 0.0001;
+  const double TIME_STEP = 0.02;
+
+  // instance variables
   int _runState;
   AircraftState _airCraftState;
 
   /*-----------------------------------------------------------------------------*/
 public:
+  // Constructors
   Simulator() {
     _runState = RUN;
-    _airCraftState = {.speed = 200, .heading_rad = 0, .climb_rate = 0};
+    _airCraftState = {.speed = 0, .heading_rad = 0, .climb_rate = 0};
   }
 
+  // Methods
+
+  /// Call to starte the simulation
+  /// will eventaully take in a scenario object
+  /// that will represent the initial state of the
+  /// sim before starting
   bool Simulate() {
 
+    // Main simulation loop with a
     // fixed time step of 20 ms
     while (_runState == RUN) {
+
       Guidance guidance = Guide();
 
       AircraftState new_state = Dynamics(_airCraftState, guidance);
@@ -71,10 +88,6 @@ public:
 
       Report(_airCraftState);
 
-      if (_airCraftState.speed == guidance.target_speed) {
-        _runState = STOP;
-      }
-
       // time step = 20 ms
       usleep(20000);
     }
@@ -82,6 +95,9 @@ public:
     return true;
   }
 
+  // Given the scenario and the target waypoints
+  // build a guidance object that directs the model
+  // on what to do.
   Guidance Guide() {
     Guidance resultant_guidance;
 
@@ -90,40 +106,92 @@ public:
 
     // as a test hard code the guidance
     resultant_guidance = {
-        .target_speed = 250, .target_heading_rad = 0, .target_climb_rate = 0};
+        .target_speed = 200, .target_heading_rad = 90, .target_climb_rate = 20};
 
     return resultant_guidance;
   }
 
   AircraftState Dynamics(AircraftState curr_state, Guidance guidance) {
-    // set the limits at which things can change
-    double max_climb_rate = 5;
-    double max_turn_rate = 5;
-    double max_acceleration = 3;
-    double gain_rate = 1.2;
 
     AircraftState new_state;
 
-    // if we arent at the target speed set by guidance: keep increasing speed
-    if (curr_state.speed < guidance.target_speed) {
+    /*=====================Calculate Dynamics For Speed=======================*/
 
-      // assuming we are only gaining speed
-      double error_speed = guidance.target_speed - curr_state.speed;
-      if (error_speed < 0) {
-        return curr_state;
-      }
+    double max_acceleration = 5.6;
+    double acceleration_gain_rate = 1.2;
 
-      // clamp this to max_acceleration
-      double acceleration_rate = error_speed * gain_rate > max_acceleration
-                                     ? max_acceleration
-                                     : error_speed * gain_rate;
-
-      new_state.speed = curr_state.speed + acceleration_rate;
+    // check that we are not already at the speed that we want
+    if (abs(curr_state.speed - guidance.target_speed) < EPSILON) {
+      new_state.speed = curr_state.speed;
     }
 
-    // set the other properties
-    new_state.climb_rate = curr_state.climb_rate;
-    new_state.heading_rad = curr_state.heading_rad;
+    // if we arent at the target speed set by guidance: keep increasing speed
+    else if (curr_state.speed < guidance.target_speed) {
+
+      // assuming we are only gaining speed
+      double error_speed = abs(guidance.target_speed - curr_state.speed);
+
+      // clamp this to max_acceleration
+      double acceleration_rate =
+          error_speed * acceleration_gain_rate > max_acceleration
+              ? max_acceleration
+              : error_speed * acceleration_gain_rate;
+
+      new_state.speed = curr_state.speed + acceleration_rate * TIME_STEP;
+    }
+
+    /*===================Dynamics For Climb Rate=================*/
+    double max_vertical_acceleration = 5;
+    double vertical_gain_rate = 1.2;
+
+    // check that we are not already at the speed that we want
+    if (abs(curr_state.climb_rate - guidance.target_climb_rate) < EPSILON) {
+      new_state.climb_rate = curr_state.climb_rate;
+    }
+
+    // if we arent at the target climb rate set by guidance: keep increasing
+    // climb_rate
+    if (curr_state.climb_rate < guidance.target_climb_rate) {
+
+      double error_climb_rate =
+          abs(guidance.target_climb_rate - curr_state.climb_rate);
+
+      // clamp this to max_acceleration
+      double vertical_acceleration =
+          error_climb_rate * vertical_gain_rate > max_vertical_acceleration
+              ? max_vertical_acceleration
+              : error_climb_rate * vertical_gain_rate;
+
+      new_state.climb_rate =
+          curr_state.climb_rate + vertical_acceleration * TIME_STEP;
+    }
+
+    /*===================Dynamics For Turn Rate===================*/
+
+    // measured in degrees per second
+    double max_rotation_rate = 5;
+
+    double rotation_gain_rate = 1.2;
+
+    if (abs(curr_state.heading_rad - guidance.target_heading_rad) < EPSILON) {
+      new_state.heading_rad = curr_state.heading_rad;
+    }
+
+    // if we arent at the target heading set by guidance keep turning
+    if (curr_state.climb_rate < guidance.target_climb_rate) {
+
+      double error_rotation_rate =
+          abs(guidance.target_heading_rad - curr_state.heading_rad);
+
+      // clamp this to max_acceleration
+      double rotation_rate =
+          error_rotation_rate * rotation_gain_rate > max_rotation_rate
+              ? max_rotation_rate
+              : error_rotation_rate * rotation_gain_rate;
+
+      new_state.heading_rad =
+          curr_state.heading_rad + rotation_rate * TIME_STEP;
+    }
 
     return new_state;
   }
