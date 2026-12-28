@@ -1,5 +1,5 @@
+#include <cmath>
 #include <iostream>
-#include <math.h>
 #include <string>
 #include <unistd.h>
 #include <vector>
@@ -47,6 +47,9 @@ private:
     double target_speed;
     double target_heading_rad;
     double target_climb_rate;
+    double speed_directive;
+    double heading_directive;
+    double climb_rate_directive;
   };
 
   enum SIM_STATE { RUN, STOP, IDLE };
@@ -65,13 +68,13 @@ public:
   // Constructors
   Simulator() {
     _runState = RUN;
-    _airCraftState = {.speed = 0, .heading_rad = 0, .climb_rate = 0};
+    _airCraftState = {.speed = 250, .heading_rad = 315, .climb_rate = 30};
   }
 
   // Methods
 
-  /// Call to starte the simulation
-  /// will eventaully take in a scenario object
+  /// Call to start the simulation
+  /// will eventuajlly take in a scenario object
   /// that will represent the initial state of the
   /// sim before starting
   bool Simulate() {
@@ -106,7 +109,7 @@ public:
 
     // as a test hard code the guidance
     resultant_guidance = {
-        .target_speed = 200, .target_heading_rad = 90, .target_climb_rate = 20};
+        .target_speed = 200, .target_heading_rad = 45, .target_climb_rate = 20};
 
     return resultant_guidance;
   }
@@ -121,6 +124,9 @@ public:
     double acceleration_gain_rate = 1.2;
 
     // check that we are not already at the speed that we want
+    // added if-else if block so that we try and calculate a change in speed
+    //  if we are already at our desired speed. This covers and edge case
+    //  when first starting the simulation
     if (abs(curr_state.speed - guidance.target_speed) < EPSILON) {
       new_state.speed = curr_state.speed;
     }
@@ -138,8 +144,19 @@ public:
               : error_speed * acceleration_gain_rate;
 
       new_state.speed = curr_state.speed + acceleration_rate * TIME_STEP;
-    }
+    } else if (curr_state.speed > guidance.target_speed) {
 
+      // assuming we are only gaining speed
+      double error_speed = abs(guidance.target_speed - curr_state.speed);
+
+      // clamp this to max_acceleration
+      double acceleration_rate =
+          error_speed * acceleration_gain_rate > max_acceleration
+              ? max_acceleration
+              : error_speed * acceleration_gain_rate;
+
+      new_state.speed = curr_state.speed - acceleration_rate * TIME_STEP;
+    }
     /*===================Dynamics For Climb Rate=================*/
     double max_vertical_acceleration = 5;
     double vertical_gain_rate = 1.2;
@@ -164,26 +181,48 @@ public:
 
       new_state.climb_rate =
           curr_state.climb_rate + vertical_acceleration * TIME_STEP;
+    } else if (curr_state.climb_rate > guidance.target_climb_rate) {
+      double error_climb_rate =
+          abs(guidance.target_climb_rate - curr_state.climb_rate);
+
+      // clamp this to max_acceleration
+      double vertical_acceleration =
+          error_climb_rate * vertical_gain_rate > max_vertical_acceleration
+              ? max_vertical_acceleration
+              : error_climb_rate * vertical_gain_rate;
+
+      new_state.climb_rate =
+          curr_state.climb_rate - vertical_acceleration * TIME_STEP;
     }
 
     /*===================Dynamics For Turn Rate===================*/
 
-    // measured in degrees per second
-    double max_rotation_rate = 5;
+    double normalized_current_heading = curr_state.heading_rad;
+    double normalized_target_heading = guidance.target_heading_rad;
 
-    double rotation_gain_rate = 1.2;
+    // check if need to normalized the angles so that they are within
+    // 180 degrees of each other
+    if (abs(guidance.target_heading_rad - curr_state.heading_rad) > 180) {
+      normalized_current_heading = curr_state.heading_rad + 180 > 360
+                                       ? curr_state.heading_rad - 180
+                                       : curr_state.heading_rad + 180;
 
-    if (abs(curr_state.heading_rad - guidance.target_heading_rad) < EPSILON) {
-      new_state.heading_rad = curr_state.heading_rad;
+      normalized_target_heading = guidance.target_heading_rad + 180 > 360
+                                      ? guidance.target_heading_rad - 180
+                                      : guidance.target_heading_rad + 180;
     }
 
-    // if we arent at the target heading set by guidance keep turning
-    if (curr_state.climb_rate < guidance.target_climb_rate) {
+    // measured in degrees per second
+    double max_rotation_rate = 5;
+    double rotation_gain_rate = 1.2;
+
+    // right hand turn
+    if (normalized_target_heading > normalized_current_heading) {
 
       double error_rotation_rate =
-          abs(guidance.target_heading_rad - curr_state.heading_rad);
+          normalized_target_heading - normalized_current_heading;
 
-      // clamp this to max_acceleration
+      // clamp this to max_rotation_rate
       double rotation_rate =
           error_rotation_rate * rotation_gain_rate > max_rotation_rate
               ? max_rotation_rate
@@ -191,6 +230,32 @@ public:
 
       new_state.heading_rad =
           curr_state.heading_rad + rotation_rate * TIME_STEP;
+
+      // on right hand turns if we are going over 360 degrees subtract by 360
+      // to stay in the range of 0-360
+      if (new_state.heading_rad > 360) {
+        new_state.heading_rad -= 360;
+      }
+    }
+
+    // left hand turn
+    if (normalized_target_heading < normalized_current_heading) {
+      double error_rotation_rate =
+          abs(normalized_target_heading - normalized_current_heading);
+
+      // clamp this to max_rotation_rate
+      double rotation_rate =
+          error_rotation_rate * rotation_gain_rate > max_rotation_rate
+              ? max_rotation_rate
+              : error_rotation_rate * rotation_gain_rate;
+
+      // on left hand turns add (+)360 if the heading goes negative
+      new_state.heading_rad =
+          curr_state.heading_rad - rotation_rate * TIME_STEP;
+
+      if (new_state.heading_rad < 0) {
+        new_state.heading_rad += 360;
+      }
     }
 
     return new_state;
