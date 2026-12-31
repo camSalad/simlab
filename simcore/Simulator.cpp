@@ -10,8 +10,15 @@ using namespace std;
 /*-----------------------------------------------------------------------------*/
 // Constructors
 Simulator::Simulator() {
-  _runState = RUN;
-  _airCraftState = {.speed = 250, .heading_rad = 315, .climb_rate = 30};
+  _runState = STOP;
+  _airCraftState = {.speed = 0, .heading_rad = 0, .climb_rate = 0};
+}
+
+Simulator::Simulator(Mission *mission) {
+  AircraftState test = {.speed = 0, .heading_rad = 0, .climb_rate = 0};
+  _runState = STOP;
+  _mission = mission;
+  _airCraftState = _mission->initial_state; // some trouble here
 }
 
 // Methods
@@ -21,12 +28,15 @@ Simulator::Simulator() {
 /// that will represent the initial state of the
 /// sim before starting
 bool Simulator::Simulate() {
+  _runState = RUN;
+
+  Coord3D currentWaypoint = {.x = 20000, .y = 20000, .z = 30000};
 
   // Main simulation loop with a
   // fixed time step of 20 ms
   while (_runState == RUN) {
 
-    Guidance guidance = Guide();
+    Guidance guidance = Guide(currentWaypoint);
 
     AircraftState new_state = Dynamics(_airCraftState, guidance);
 
@@ -44,21 +54,65 @@ bool Simulator::Simulate() {
 // Given the scenario and the target waypoints
 // build a guidance object that directs the model
 // on what to do.
-Simulator::Guidance Simulator::Guide() {
-  Guidance resultant_guidance;
+Guidance Simulator::Guide(Coord3D target) { 
+  Guidance resultant_guidance = {.target_speed = 200, .target_heading_rad = 0, .target_climb_rate = 0};
 
-  // at some point guidance will have to calculate the heading between the
-  // current point and the target point and give guidance based on that.
+  // for adjusting heading to target point
+  //
+  // first calc difference between x and y of position and target
+  // this will determine the quadrant the target lies in relative to the
+  // aircraft
+  //
+  // to determine quadrants:
+  //
+  // targetx > posx && targety > posy -> quad 1
+  //
+  // targetx > posx && targety < posy -> quad 2
+  //
+  // targetx < posx && targety < posy -> quad 3
+  //
+  // targetx < posx && targety > posy -> quad 4
+
+  uint quadrant = 0;
+
+  // Northeast
+  if (target.x >= _airCraftState.position.x && target.y >= _airCraftState.position.y)
+  {
+    resultant_guidance.target_heading_rad = 1.0 / tan(_airCraftState.position.x - target.x / _airCraftState.position.y - target.y);
+  }
+  //Southeast
+  else if (target.x > _airCraftState.position.x && target.y < _airCraftState.position.y)
+  {
+    quadrant = 1;
+    resultant_guidance.target_heading_rad = (1.0 / tan(_airCraftState.position.x - target.x / _airCraftState.position.y - target.y)) + (90 * quadrant);
+  }
+  // Southwest
+  else if ((target.x <= _airCraftState.position.x && target.y <= _airCraftState.position.y))
+  {
+    quadrant = 2;
+    resultant_guidance.target_heading_rad = (1.0 / tan(_airCraftState.position.y -target.y / _airCraftState.position.x - target.x)) + (90 * quadrant);
+  }
+  // Northwest
+  else if( target.x < _airCraftState.position.x &&  target.y > _airCraftState.position.y)
+  {
+    quadrant = 3;
+    resultant_guidance.target_heading_rad = (1.0 / tan(_airCraftState.position.y -target.y / _airCraftState.position.x - target.x)) + (90 * quadrant);
+  }
+
+
+  // for points in q1/q3 the formula for heading = inverse tangent (posx -
+  // targetx / posy - targety)
+  //
+  // for points in q2/q4 the formula for heading = inverse tangent (poxy -
+  // targety / posx - targetx)
+
 
   // as a test hard code the guidance
-  resultant_guidance = {
-      .target_speed = 200, .target_heading_rad = 45, .target_climb_rate = 20};
 
   return resultant_guidance;
 }
 
-Simulator::AircraftState Simulator::Dynamics(AircraftState curr_state,
-                                             Guidance guidance) {
+AircraftState Simulator::Dynamics(AircraftState curr_state, Guidance guidance) {
 
   AircraftState new_state;
 

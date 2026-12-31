@@ -1,31 +1,18 @@
 #ifndef SIMULATOR_H
 #define SIMULATOR_H
 
+#include "Structures.h"
+
 class Simulator {
 private:
   // Types
 
-  // may want to move these to private
-  struct AircraftState {
-    double speed;
-    double heading_rad;
-    double climb_rate;
-  };
-
-  struct Guidance {
-    double target_speed;
-    double target_heading_rad;
-    double target_climb_rate;
-    double speed_directive;
-    double heading_directive;
-    double climb_rate_directive;
-  };
-
   enum SIM_STATE { RUN, STOP, IDLE };
 
-  // instance variables
+  // Instance Variables
   int _runState;
   AircraftState _airCraftState;
+  Mission *_mission;
 
 public:
   // Constants
@@ -37,7 +24,7 @@ public:
   // Constructor
   Simulator();
 
-  // Simulator(Scenario);
+  Simulator(Mission *);
 
   // Methods
 
@@ -48,7 +35,7 @@ public:
   // Given the scenario and the target waypoints
   // build a guidance object that directs the model
   // on what to do.
-  Guidance Guide();
+  Guidance Guide(Coord3D target);
 
   void Report(AircraftState state);
 };
